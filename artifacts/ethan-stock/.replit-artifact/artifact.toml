@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "ETHAN STOCK"
+description = "A Vietnamese stock analysis platform for technical and fundamental research, portfolio intelligence, and AI-assisted explanations, with clearly labeled sample data."
+version = "1.0.0"
+id = "artifacts/ethan-stock"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 25872
+
+[services.development]
+run = "pnpm --filter @workspace/ethan-stock run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/ethan-stock", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/ethan-stock/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "25872"
+BASE_PATH = "/"

@@ -1,0 +1,2 @@
+- [SSI OHLC range guidance](ssi-ohlc-range.md) — FastConnect v3 rejects daily ranges over 365 inclusive days; chunk at 360 and cache successful ranges.
+- [SSI market data facts](ssi-market-data-facts.md) — price units, board normalization, rate limits, and documented v3 data capabilities

@@ -1,0 +1,1073 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: market
+    description: Market data with explicit provider and source metadata
+  - name: personal
+    description: User-owned watchlists and portfolios
+  - name: companies
+    description: Cached public company profiles and financial statements
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /dashboard:
+    get:
+      operationId: getMarketDashboard
+      tags: [market]
+      summary: Get market dashboard data
+      description: Returns clearly labeled sample market data, not live quotes.
+      responses:
+        "200":
+          description: Sample market dashboard
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarketDashboard"
+  /stocks:
+    get:
+      operationId: getStocks
+      tags: [market]
+      summary: Search securities from the configured market data source
+      parameters:
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: Matching security names and available quote fields
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockListItem"
+  /stocks/{symbol}:
+    get:
+      operationId: getStock
+      tags: [market]
+      summary: Get a sample stock profile
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Sample stock profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockProfile"
+        "404":
+          description: Stock not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /stocks/{symbol}/history/{timeframe}:
+    get:
+      operationId: getStockHistory
+      tags: [market]
+      summary: Get validated OHLCV history
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: timeframe
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [1d, 1m, 3m, 5m, 15m, 30m, 1h]
+        - name: from
+          in: query
+          required: false
+          description: Inclusive start date for daily history (YYYY-MM-DD).
+          schema:
+            type: string
+            pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        - name: to
+          in: query
+          required: false
+          description: Inclusive end date for daily history (YYYY-MM-DD).
+          schema:
+            type: string
+            pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+      responses:
+        "200":
+          description: OHLCV bars with adjustment and source metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockHistory"
+        "404":
+          description: Stock not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /stocks/{symbol}/indicators:
+    get:
+      operationId: getStockIndicators
+      tags: [market]
+      summary: Get descriptive indicators from completed SSI daily bars
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Indicators; a null value means not enough history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TechnicalIndicators"
+        "404":
+          description: Symbol not listed, or SSI is not the active source
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /stocks/{symbol}/detail:
+    get:
+      operationId: getStockDetail
+      tags: [market]
+      summary: Get a stock detail snapshot from stored SSI daily bars
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Latest stored OHLCV, indicators, and computable historical returns.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockDetail"
+        "404":
+          description: The symbol has no stored SSI daily bars.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /companies/{symbol}/fundamentals:
+    get:
+      operationId: getCompanyFundamentals
+      tags: [companies]
+      summary: Get cached company profile and financial statements
+      description: Reads PostgreSQL first and refreshes stale or manually requested public data server-side.
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9]{1,12}$"
+        - name: refresh
+          in: query
+          required: false
+          description: Set to true to request an immediate refresh from the public source.
+          schema:
+            type: string
+            enum: ["true", "false"]
+      responses:
+        "200":
+          description: Cached profile and financial periods; unavailable source fields remain null.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyFundamentalsResponse"
+        "400":
+          description: Invalid symbol or refresh flag
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /companies/{symbol}/fundamentals/import:
+    post:
+      operationId: importCompanyFinancialCsv
+      tags: [companies]
+      summary: Import selected-company financial periods from validated CSV
+      security:
+        - clerkSession: []
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9]{1,12}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompanyFinancialCsvImportInput"
+      responses:
+        "200":
+          description: Import completed after PostgreSQL confirmed the transaction.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyFinancialCsvImportResponse"
+        "400":
+          description: Invalid symbol or CSV headers/format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /scan/volume-spikes:
+    get:
+      operationId: getVolumeSpikes
+      tags: [market]
+      summary: List stored SSI stocks with relative volume of at least 2
+      parameters:
+        - name: exchange
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [HOSE, HNX, UPCOM]
+      responses:
+        "200":
+          description: Matching stocks, highest relative volume first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/VolumeSpike"
+  /scan/market:
+    get:
+      operationId: getMarketScreener
+      tags: [market]
+      summary: Screen stored SSI stocks by exchange and technical indicators
+      parameters:
+        - name: exchange
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [HOSE, HNX, UPCOM]
+        - name: trend
+          in: query
+          required: false
+          description: Compare the latest close with MA20.
+          schema:
+            type: string
+            enum: [above_ma20, below_ma20]
+        - name: rsiMin
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: 0
+            maximum: 100
+        - name: rsiMax
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: 0
+            maximum: 100
+        - name: minRelativeVolume
+          in: query
+          required: false
+          description: Minimum ratio versus the average volume of the prior 20 sessions.
+          schema:
+            type: number
+            minimum: 0
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [symbol, close, changePercent, volume, relativeVolume, rsi14]
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+      responses:
+        "200":
+          description: Matching SSI stocks, with unavailable indicators represented as null.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MarketScreenerRow"
+  /scan/daily-bars:
+    post:
+      operationId: syncDailyBars
+      tags: [market]
+      summary: Store the next batch of SSI daily bars
+      security:
+        - clerkSession: []
+      parameters:
+        - name: since
+          in: query
+          required: false
+          description: runStartedAt returned by the first batch of this run.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Progress after this batch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DailyBarSyncProgress"
+        "409":
+          description: Another batch is running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /watchlist:
+    get:
+      operationId: getWatchlist
+      tags: [personal]
+      summary: Get the signed-in user's default watchlist
+      security:
+        - clerkSession: []
+      responses:
+        "200":
+          description: User-owned watchlist
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Watchlist"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /watchlist/items:
+    post:
+      operationId: addWatchlistItem
+      tags: [personal]
+      summary: Add a symbol to the signed-in user's watchlist
+      security:
+        - clerkSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WatchlistItemInput"
+      responses:
+        "201":
+          description: Updated user-owned watchlist
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Watchlist"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Unknown symbol
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /watchlist/items/{symbol}:
+    delete:
+      operationId: removeWatchlistItem
+      tags: [personal]
+      summary: Remove a symbol from the signed-in user's watchlist
+      security:
+        - clerkSession: []
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated user-owned watchlist
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Watchlist"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /portfolio:
+    get:
+      operationId: getPortfolio
+      tags: [personal]
+      summary: Get the signed-in user's default portfolio
+      security:
+        - clerkSession: []
+      responses:
+        "200":
+          description: User-owned portfolio and holdings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Portfolio"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /portfolio/holdings/{symbol}:
+    put:
+      operationId: savePortfolioHolding
+      tags: [personal]
+      summary: Create or update a holding in the signed-in user's portfolio
+      security:
+        - clerkSession: []
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortfolioHoldingInput"
+      responses:
+        "200":
+          description: Updated user-owned portfolio
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Portfolio"
+        "400":
+          description: Invalid holding
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Unknown symbol
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    delete:
+      operationId: deletePortfolioHolding
+      tags: [personal]
+      summary: Remove a holding from the signed-in user's portfolio
+      security:
+        - clerkSession: []
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated user-owned portfolio
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Portfolio"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+components:
+  securitySchemes:
+    clerkSession:
+      type: apiKey
+      in: cookie
+      name: __session
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+    ApiError:
+      type: object
+      properties:
+        error:
+          type: string
+      required: [error]
+    CompanyProfile:
+      type: object
+      properties:
+        symbol: { type: string }
+        companyName: { type: ["string", "null"] }
+        shortName: { type: ["string", "null"] }
+        exchange: { type: ["string", "null"] }
+        industry: { type: ["string", "null"] }
+        subIndustry: { type: ["string", "null"] }
+        charterCapital: { type: ["number", "null"], description: Charter capital in VND. }
+        listedShares: { type: ["number", "null"] }
+        website: { type: ["string", "null"] }
+        description: { type: ["string", "null"] }
+        source: { type: string }
+        updatedAt: { type: string, format: date-time }
+      required: [symbol, companyName, shortName, exchange, industry, subIndustry, charterCapital, listedShares, website, description, source, updatedAt]
+    CompanyFinancial:
+      type: object
+      properties:
+        id: { type: integer }
+        symbol: { type: string }
+        period: { type: string }
+        periodType: { type: string, enum: [quarter, year] }
+        revenue: { type: ["number", "null"], description: Revenue in VND. }
+        netProfit: { type: ["number", "null"], description: Net profit in VND. }
+        totalAssets: { type: ["number", "null"], description: Total assets in VND. }
+        totalEquity: { type: ["number", "null"], description: Total equity in VND. }
+        totalDebt: { type: ["number", "null"], description: Total debt or liabilities in VND when provided by the source. }
+        cfo: { type: ["number", "null"], description: Net cash from operating activities in VND. }
+        cfi: { type: ["number", "null"], description: Net cash from investing activities in VND. }
+        cff: { type: ["number", "null"], description: Net cash from financing activities in VND. }
+        eps: { type: ["number", "null"], description: Earnings per share in VND. }
+        pe: { type: ["number", "null"] }
+        pb: { type: ["number", "null"] }
+        roe: { type: ["number", "null"], description: ROE percent as provided by the source. }
+        roa: { type: ["number", "null"], description: ROA percent as provided by the source. }
+        source: { type: string }
+        updatedAt: { type: string, format: date-time }
+      required: [id, symbol, period, periodType, revenue, netProfit, totalAssets, totalEquity, totalDebt, cfo, cfi, cff, eps, pe, pb, roe, roa, source, updatedAt]
+    CompanyFinancialCsvImportInput:
+      type: object
+      properties:
+        csv:
+          type: string
+          minLength: 1
+          maxLength: 90000
+          description: CSV columns are symbol, period, periodType, and any supported financial values. Periods use YYYY or YYYY-Q1 through YYYY-Q4.
+      required: [csv]
+    CompanyFinancialCsvRejectedRow:
+      type: object
+      properties:
+        row: { type: integer, minimum: 2 }
+        message: { type: string }
+      required: [row, message]
+    CompanyFinancialCsvImportResponse:
+      type: object
+      properties:
+        symbol: { type: string }
+        importedRows: { type: integer, minimum: 0 }
+        rejectedRows:
+          type: array
+          items:
+            $ref: "#/components/schemas/CompanyFinancialCsvRejectedRow"
+      required: [symbol, importedRows, rejectedRows]
+    CompanyFundamentalsResponse:
+      type: object
+      properties:
+        symbol: { type: string }
+        profile:
+          anyOf:
+            - $ref: "#/components/schemas/CompanyProfile"
+            - type: "null"
+        financials:
+          type: array
+          items:
+            $ref: "#/components/schemas/CompanyFinancial"
+        messages:
+          type: array
+          items: { type: string }
+      required: [symbol, profile, financials, messages]
+    StockQuote:
+      type: object
+      properties:
+        symbol:
+          type: string
+        companyName:
+          type: string
+        exchange:
+          type: string
+        sector:
+          type: string
+        price:
+          type: number
+        change:
+          type: number
+        changePercent:
+          type: number
+        volume:
+          type: integer
+        source:
+          $ref: "#/components/schemas/DataSource"
+        sourceTimestamp:
+          type: ["string", "null"]
+      required:
+        - symbol
+        - companyName
+        - exchange
+        - sector
+        - price
+        - change
+        - changePercent
+        - volume
+        - source
+        - sourceTimestamp
+    StockListItem:
+      type: object
+      properties:
+        symbol:
+          type: string
+        companyName:
+          type: string
+        exchange:
+          type: string
+        sector:
+          type: string
+        price:
+          type: ["number", "null"]
+        change:
+          type: ["number", "null"]
+        changePercent:
+          type: ["number", "null"]
+        volume:
+          type: ["integer", "null"]
+        source:
+          $ref: "#/components/schemas/DataSource"
+        sourceTimestamp:
+          type: ["string", "null"]
+      required:
+        - symbol
+        - companyName
+        - exchange
+        - sector
+        - price
+        - change
+        - changePercent
+        - volume
+        - source
+        - sourceTimestamp
+    StockProfile:
+      allOf:
+        - $ref: "#/components/schemas/StockQuote"
+        - type: object
+          properties:
+            marketCapBillion:
+              type: number
+            peRatio:
+              type: number
+            eps:
+              type: number
+            revenueBillion:
+              type: number
+            profitMargin:
+              type: number
+            candles:
+              type: array
+              items:
+                $ref: "#/components/schemas/Candle"
+          required:
+            - marketCapBillion
+            - peRatio
+            - eps
+            - revenueBillion
+            - profitMargin
+            - candles
+    Candle:
+      type: object
+      properties:
+        time:
+          type: string
+        open:
+          type: number
+        high:
+          type: number
+        low:
+          type: number
+        close:
+          type: number
+        volume:
+          type: integer
+      required: [time, open, high, low, close, volume]
+    DataSource:
+      type: string
+      enum: [demo, ssi_fastconnect]
+    AdjustmentStatus:
+      type: string
+      enum: [raw, adjusted, unknown]
+    HistoricalBar:
+      type: object
+      properties:
+        time:
+          type: string
+        open:
+          type: number
+        high:
+          type: number
+        low:
+          type: number
+        close:
+          type: number
+        volume:
+          type: integer
+        adjustment:
+          $ref: "#/components/schemas/AdjustmentStatus"
+        source:
+          $ref: "#/components/schemas/DataSource"
+        sourceTimestamp:
+          type: ["string", "null"]
+      required: [time, open, high, low, close, volume, adjustment, source, sourceTimestamp]
+    StockHistory:
+      type: object
+      properties:
+        symbol:
+          type: string
+        timeframe:
+          type: string
+          enum: [1d, 1m, 3m, 5m, 15m, 30m, 1h]
+        source:
+          $ref: "#/components/schemas/DataSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        bars:
+          type: array
+          items:
+            $ref: "#/components/schemas/HistoricalBar"
+        warnings:
+          type: array
+          items:
+            type: string
+      required: [symbol, timeframe, source, fetchedAt, bars, warnings]
+    StockPerformance:
+      type: object
+      properties:
+        oneWeekPct: { type: ["number", "null"] }
+        oneMonthPct: { type: ["number", "null"] }
+        threeMonthsPct: { type: ["number", "null"] }
+        sixMonthsPct: { type: ["number", "null"] }
+        oneYearPct: { type: ["number", "null"] }
+      required: [oneWeekPct, oneMonthPct, threeMonthsPct, sixMonthsPct, oneYearPct]
+    StockDetail:
+      type: object
+      properties:
+        symbol: { type: string }
+        companyName: { type: string }
+        exchange: { type: string }
+        source:
+          $ref: "#/components/schemas/DataSource"
+        dataDate:
+          type: string
+          description: Trading date of the latest stored daily bar; this is not a real-time quote.
+        bars:
+          type: array
+          items:
+            $ref: "#/components/schemas/Candle"
+        open: { type: number }
+        high: { type: number }
+        low: { type: number }
+        close: { type: number }
+        changePercent: { type: ["number", "null"] }
+        volume: { type: integer }
+        averageVolume20: { type: ["number", "null"] }
+        rsi14: { type: ["number", "null"] }
+        performance:
+          $ref: "#/components/schemas/StockPerformance"
+      required: [symbol, companyName, exchange, source, dataDate, bars, open, high, low, close, changePercent, volume, averageVolume20, rsi14, performance]
+    MarketBreadth:
+      type: object
+      properties:
+        advancing:
+          type: ["integer", "null"]
+        declining:
+          type: ["integer", "null"]
+        unchanged:
+          type: ["integer", "null"]
+      required: [advancing, declining, unchanged]
+    MarketDashboard:
+      type: object
+      properties:
+        dataMode:
+          type: string
+          enum: [demo, ssi_fastconnect]
+        dataStatus:
+          type: string
+          enum: [available, unavailable]
+        source:
+          $ref: "#/components/schemas/DataSource"
+        sourceTimestamp:
+          type: ["string", "null"]
+        asOf:
+          type: ["string", "null"]
+        indexValue:
+          type: ["number", "null"]
+        indexChange:
+          type: ["number", "null"]
+        indexChangePercent:
+          type: ["number", "null"]
+        totalVolumeMillion:
+          type: ["number", "null"]
+        breadth:
+          $ref: "#/components/schemas/MarketBreadth"
+        gainers:
+          type: array
+          items:
+            $ref: "#/components/schemas/StockQuote"
+        decliners:
+          type: array
+          items:
+            $ref: "#/components/schemas/StockQuote"
+        watchlist:
+          type: array
+          items:
+            $ref: "#/components/schemas/StockQuote"
+        alerts:
+          type: array
+          items:
+            type: string
+        recentReports:
+          type: array
+          items:
+            type: string
+      required:
+        - dataMode
+        - dataStatus
+        - source
+        - sourceTimestamp
+        - asOf
+        - indexValue
+        - indexChange
+        - indexChangePercent
+        - totalVolumeMillion
+        - breadth
+        - gainers
+        - decliners
+        - watchlist
+        - alerts
+        - recentReports
+    TechnicalIndicators:
+      type: object
+      properties:
+        symbol:
+          type: string
+        source:
+          $ref: "#/components/schemas/DataSource"
+        dataDate:
+          type: ["string", "null"]
+        sessions:
+          type: integer
+        ma20:
+          type: ["number", "null"]
+        rsi14:
+          type: ["number", "null"]
+        averageVolume20:
+          type: ["number", "null"]
+        latestVolume:
+          type: ["integer", "null"]
+        relativeVolume:
+          type: ["number", "null"]
+        volumeSpike:
+          type: ["boolean", "null"]
+      required: [symbol, source, dataDate, sessions, ma20, rsi14, averageVolume20, latestVolume, relativeVolume, volumeSpike]
+    VolumeSpike:
+      type: object
+      properties:
+        symbol: { type: string }
+        companyName: { type: string }
+        exchange: { type: string }
+        dataDate: { type: string }
+        close: { type: number }
+        changePercent: { type: number }
+        volume: { type: integer }
+        averageVolume20: { type: number }
+        relativeVolume: { type: number }
+      required: [symbol, companyName, exchange, dataDate, close, changePercent, volume, averageVolume20, relativeVolume]
+    MarketScreenerRow:
+      type: object
+      properties:
+        symbol: { type: string }
+        companyName: { type: string }
+        exchange: { type: string }
+        dataDate: { type: string }
+        close: { type: number, description: Closing price in VND per share. }
+        changePercent: { type: number }
+        volume: { type: integer }
+        averageVolume20: { type: number }
+        relativeVolume: { type: number }
+        ma20: { type: ["number", "null"] }
+        rsi14: { type: ["number", "null"] }
+      required: [symbol, companyName, exchange, dataDate, close, changePercent, volume, averageVolume20, relativeVolume, ma20, rsi14]
+    DailyBarSyncProgress:
+      type: object
+      properties:
+        targetDate: { type: string }
+        runStartedAt: { type: string }
+        total: { type: integer }
+        remaining: { type: integer }
+        processed: { type: integer }
+        failed: { type: integer }
+      required: [targetDate, runStartedAt, total, remaining, processed, failed]
+    WatchlistItem:
+      type: object
+      properties:
+        symbol:
+          type: string
+        companyName:
+          type: string
+        exchange:
+          type: string
+        sector:
+          type: string
+        price:
+          type: ["number", "null"]
+        change:
+          type: ["number", "null"]
+        changePercent:
+          type: ["number", "null"]
+        volume:
+          type: ["integer", "null"]
+        source:
+          $ref: "#/components/schemas/DataSource"
+        sourceTimestamp:
+          type: ["string", "null"]
+        priceDate:
+          description: Trading date of the SSI closing price; null for sample or missing prices.
+          type: ["string", "null"]
+        addedAt:
+          type: string
+          format: date-time
+      required: [symbol, companyName, exchange, sector, price, change, changePercent, volume, source, sourceTimestamp, priceDate, addedAt]
+    Watchlist:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WatchlistItem"
+      required: [id, name, items]
+    WatchlistItemInput:
+      type: object
+      properties:
+        symbol:
+          type: string
+          minLength: 1
+          maxLength: 12
+      required: [symbol]
+    PortfolioHolding:
+      type: object
+      properties:
+        symbol:
+          type: string
+        companyName:
+          type: string
+        purchasePrice:
+          description: VND per share.
+          type: number
+        currentPrice:
+          description: VND per share. Latest SSI daily close (not a live quote) or sample price.
+          type: ["number", "null"]
+        priceDate:
+          type: ["string", "null"]
+        quantity:
+          type: integer
+        acquiredOn:
+          type: ["string", "null"]
+        updatedAt:
+          type: string
+          format: date-time
+      required: [symbol, companyName, purchasePrice, currentPrice, priceDate, quantity, acquiredOn, updatedAt]
+    Portfolio:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        holdings:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortfolioHolding"
+      required: [id, name, holdings]
+    PortfolioHoldingInput:
+      type: object
+      properties:
+        purchasePrice:
+          description: VND per share. The minimum rejects values typed in thousand VND.
+          type: number
+          minimum: 100
+        quantity:
+          type: integer
+          minimum: 1
+        acquiredOn:
+          type: ["string", "null"]
+          format: date
+      required: [purchasePrice, quantity]
+
